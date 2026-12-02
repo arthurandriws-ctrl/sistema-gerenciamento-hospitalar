@@ -229,8 +229,20 @@ def arvore_remover():
     if pai is None or caminho[-1] not in pai:
         print("Nó não encontrado.")
         return
-    del pai[caminho[-1]]  # remove o nó e toda a sua subárvore
-    print("Nó (e seus filhos) removido.")
+    nome = caminho[-1]
+    filhos = pai[nome]
+    # Os filhos NÃO são apagados: sobem para o nível do nó removido.
+    # Se um filho tiver o mesmo nome de outro nó desse nível, cancela para não misturar nós.
+    conflitos = [f for f in filhos if f in pai and f != nome]
+    if conflitos:
+        print("Não foi possível remover: já existe nesse nível um nó chamado " + ", ".join(conflitos) + ".")
+        return
+    del pai[nome]        # remove somente o nó escolhido
+    pai.update(filhos)   # os filhos passam a ser filhos do pai do nó removido
+    if filhos:
+        print("Nó removido. Seus filhos foram mantidos e movidos para o nível acima.")
+    else:
+        print("Nó removido.")
 
 
 # Persistência em TXT único
@@ -245,19 +257,56 @@ def coletar_caminhos(no, prefixo, saida):
             saida.append(caminho)  # folha: grava o caminho completo
 
 
+def ler_linhas_salvas():
+    """Retorna a lista de linhas que já estão no arquivo, na ordem (vazia se ele não existir)."""
+    try:
+        with open(ARQUIVO, "r", encoding="utf-8") as arq:
+            return [linha.strip() for linha in arq if linha.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def gravar_linha(arq, linha, ja_salvas):
+    """Acrescenta a linha ao final do arquivo, exceto se ela já existir nele. Retorna 1 se gravou."""
+    if linha in ja_salvas:
+        return 0
+    arq.write(linha + "\n")
+    ja_salvas.add(linha)
+    return 1
+
+
+def gravar_internado(arq, linha, id_paciente, ultima_lista):
+    """Internados: só grava se a linha MAIS RECENTE desse ID for diferente.
+    Assim, uma atualização vira uma nova linha, inclusive ao voltar a um valor antigo."""
+    if ultima_lista.get(id_paciente) == linha:
+        return 0
+    arq.write(linha + "\n")
+    ultima_lista[id_paciente] = linha
+    return 1
+
+
 def salvar_dados():
-    with open(ARQUIVO, "w", encoding="utf-8") as arq:
+    linhas_arquivo = ler_linhas_salvas()
+    ja_salvas = set(linhas_arquivo)  # o que já está no arquivo não é gravado de novo (evita duplicar)
+    ultima_lista = {}                # internados: linha mais recente de cada ID que já está no arquivo
+    for linha in linhas_arquivo:
+        campos = linha.split("|")
+        if campos[0] == "LISTA" and len(campos) == 5:
+            ultima_lista[campos[1]] = linha
+    novos = 0
+    # modo "a": acrescenta ao FINAL do arquivo, sem apagar o que já existia
+    with open(ARQUIVO, "a", encoding="utf-8") as arq:
         for p in lista_internados:
-            arq.write(f"LISTA|{p['id']}|{p['nome']}|{p['leito']}|{p['estado']}\n")
+            novos += gravar_internado(arq, f"LISTA|{p['id']}|{p['nome']}|{p['leito']}|{p['estado']}", p["id"], ultima_lista)
         for p in fila_triagem:  # ordem da fila preservada
-            arq.write(f"FILA|{p['id']}|{p['nome']}|{p['prioridade']}\n")
+            novos += gravar_linha(arq, f"FILA|{p['id']}|{p['nome']}|{p['prioridade']}", ja_salvas)
         for p in pilha_prontuarios:  # da base ao topo, para reconstruir igual
-            arq.write(f"PILHA|{p['codigo']}|{p['paciente']}|{p['descricao']}\n")
+            novos += gravar_linha(arq, f"PILHA|{p['codigo']}|{p['paciente']}|{p['descricao']}", ja_salvas)
         caminhos = []
         coletar_caminhos(arvore, [], caminhos)
         for c in caminhos:
-            arq.write("ARVORE|" + "|".join(c) + "\n")
-    print(f"Dados salvos em {ARQUIVO}.")
+            novos += gravar_linha(arq, "ARVORE|" + "|".join(c), ja_salvas)
+    print(f"Dados salvos em {ARQUIVO}. Registros novos acrescentados: {novos}.")
 
 
 def carregar_dados():
@@ -276,8 +325,13 @@ def carregar_dados():
             campos = linha.strip().split("|")
             tipo = campos[0]
             if tipo == "LISTA" and len(campos) == 5:
-                lista_internados.append(
-                    {"id": campos[1], "nome": campos[2], "leito": campos[3], "estado": campos[4]})
+                registro = {"id": campos[1], "nome": campos[2], "leito": campos[3], "estado": campos[4]}
+                # linha mais recente do mesmo ID substitui a antiga (atualizações gravadas ao final do arquivo)
+                existente = buscar_internado(registro["id"])
+                if existente:
+                    existente.update(registro)
+                else:
+                    lista_internados.append(registro)
             elif tipo == "FILA" and len(campos) == 4:
                 fila_triagem.append(
                     {"id": campos[1], "nome": campos[2], "prioridade": campos[3]})
