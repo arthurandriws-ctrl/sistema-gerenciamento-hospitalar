@@ -15,7 +15,7 @@ python main.py
 
 (em alguns sistemas, `python3 main.py`)
 
-O sistema inicia **totalmente vazio**. Para guardar o que foi cadastrado, use a opção **5 - Salvar Dados**, que cria o arquivo `dados_sistema.txt`. Em uma execução futura, use **6 - Carregar Dados** para restaurar tudo.
+O sistema inicia **totalmente vazio**. Para guardar o que foi cadastrado, use a opção **5 - Salvar Dados**, que cria o arquivo `dados_sistema.txt` (se ele já existir, os novos registros são **acrescentados ao final**, sem apagar o que já estava gravado). Em uma execução futura, use **6 - Carregar Dados** para restaurar tudo.
 
 ### Roteiro rápido de teste
 
@@ -146,6 +146,8 @@ Exemplo de conteúdo em memória:
 
 O usuário informa a posição de um nó como um **caminho**, por exemplo `Clinica Geral > Cardiologia`.
 
+**Remoção de nó:** ao remover um nó, os filhos dele **não são apagados**: passam a ser filhos do pai do nó removido. Exemplo: removendo `Cardiologia` de `Clinica Geral > Cardiologia > Arritmia`, o nó `Arritmia` passa a ficar diretamente em `Clinica Geral`. Se um dos filhos tiver o mesmo nome de outro nó do nível acima, a remoção é cancelada com uma mensagem, para não misturar nós diferentes.
+
 | Função | O que faz |
 |--------|-----------|
 | `ler_caminho()` | transforma o texto `"A > B > C"` na lista `["A", "B", "C"]` (vazio = raiz) |
@@ -154,7 +156,7 @@ O usuário informa a posição de um nó como um **caminho**, por exemplo `Clini
 | `imprimir_arvore()` | **recursiva**: imprime o nome, depois chama a si mesma para os filhos com um nível a mais de indentação |
 | `arvore_listar()` | chama `imprimir_arvore(arvore)` |
 | `arvore_atualizar()` | renomeia um nó com `pai[novo] = pai.pop(antigo)`, preservando os filhos |
-| `arvore_remover()` | `del pai[nome]` remove o nó **e toda a sua subárvore** |
+| `arvore_remover()` | remove **somente o nó escolhido**: `del pai[nome]` e `pai.update(filhos)` fazem os filhos **subirem** para o nível acima, sem serem apagados |
 
 ---
 
@@ -170,14 +172,20 @@ ARVORE|Clinica Geral|Cardiologia|Arritmia
 ```
 
 ### Salvar (`salvar_dados`)
-- Abre o arquivo em modo escrita (`"w"`), sobrescrevendo o conteúdo anterior.
+- Abre o arquivo em modo de **acréscimo** (`"a"`): os registros são gravados **ao final** e o conteúdo que já existia no arquivo **não é apagado**.
+- Antes de gravar, `ler_linhas_salvas` lê as linhas que já estão no arquivo, e `gravar_linha` só acrescenta as linhas que **ainda não existem** nele. Assim, salvar duas vezes seguidas não duplica registros.
+- Para os **internados**, `gravar_internado` compara com a linha **mais recente do mesmo ID**: se o paciente foi atualizado, uma nova linha com o mesmo ID é acrescentada ao final (inclusive se os dados voltarem a um valor anterior).
 - Grava `LISTA`, `FILA` (na ordem atual da fila) e `PILHA` (da **base ao topo**, para que ao recarregar o topo continue sendo o último elemento).
 - Para a árvore, a função recursiva `coletar_caminhos` gera um caminho para cada **folha**; cada caminho vira uma linha `ARVORE|...`. Como todo nó pertence a algum caminho até uma folha, a árvore inteira é preservada.
+- Ao final, informa quantos registros novos foram acrescentados.
+
+> **Observação:** como o arquivo só recebe acréscimos, ele funciona como um registro acumulado. Itens removidos na memória (por exemplo, um paciente atendido na fila) **não são apagados do arquivo**; se o arquivo for carregado depois, eles voltam. Já as atualizações de internados prevalecem ao carregar, porque a linha mais recente de cada ID vence. A fila e a pilha não têm chave única, então uma atualização nelas é gravada como uma nova linha.
 
 ### Carregar (`carregar_dados`)
 - Se o arquivo não existir, avisa o usuário e não altera nada.
 - Esvazia as estruturas em memória e lê o arquivo linha a linha.
 - Separa cada linha com `split("|")` e usa o primeiro campo para decidir em qual estrutura inserir.
+- Para `LISTA`, se já existir um internado com o mesmo ID, a linha **mais recente** substitui o registro anterior, de modo que as atualizações gravadas ao final do arquivo prevalecem.
 - Para `ARVORE`, desce pelos nomes usando `setdefault`, que cria o nó caso ainda não exista e reaproveita nós já criados por outras linhas.
 
 ### Proteção do delimitador
@@ -195,7 +203,7 @@ O arquivo está dividido em blocos, cada um com funções de responsabilidade ú
 4. **Pilha**: `pilha_inserir`, `pilha_listar`, `pilha_atualizar`, `pilha_remover`.
 5. **Lista**: `buscar_internado`, `lista_inserir`, `lista_listar`, `lista_atualizar`, `lista_remover`.
 6. **Árvore**: `ler_caminho`, `localizar_no`, `arvore_inserir`, `imprimir_arvore`, `arvore_listar`, `arvore_atualizar`, `arvore_remover`.
-7. **Persistência**: `coletar_caminhos`, `salvar_dados`, `carregar_dados`.
+7. **Persistência**: `coletar_caminhos`, `ler_linhas_salvas`, `gravar_linha`, `gravar_internado`, `salvar_dados`, `carregar_dados`.
 8. **Menus**: `submenu` e `menu_principal`.
 
 ### Fluxo de execução
@@ -209,4 +217,4 @@ O arquivo está dividido em blocos, cada um com funções de responsabilidade ú
 
 ## 7. Resumo
 
-O sistema mantém quatro estruturas em memória: uma **fila** (`deque`) para a triagem, uma **pilha** (`list`) para os prontuários recentes, uma **lista** (`list`) para os internados e uma **árvore** (dicionários aninhados) para especialidades e diagnósticos. O usuário opera todas por menus numéricos com CRUD completo, respeitando as regras de cada estrutura: fila insere no fim e remove no início, pilha opera só no topo, lista acessa por ID e árvore navega por caminhos hierárquicos. Os dados são salvos e carregados explicitamente em um único arquivo `dados_sistema.txt`, com um identificador por linha e campos separados por `|`.
+O sistema mantém quatro estruturas em memória: uma **fila** (`deque`) para a triagem, uma **pilha** (`list`) para os prontuários recentes, uma **lista** (`list`) para os internados e uma **árvore** (dicionários aninhados) para especialidades e diagnósticos. O usuário opera todas por menus numéricos com CRUD completo, respeitando as regras de cada estrutura: fila insere no fim e remove no início, pilha opera só no topo, lista acessa por ID e árvore navega por caminhos hierárquicos. Ao remover um nó da árvore, os filhos são preservados e sobem de nível. Os dados são salvos e carregados explicitamente em um único arquivo `dados_sistema.txt`, com um identificador por linha e campos separados por `|`; o salvamento acrescenta os registros novos ao final do arquivo, sem apagar o conteúdo anterior, e ao carregar a linha mais recente de cada internado prevalece.
